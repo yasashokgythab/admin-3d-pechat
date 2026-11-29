@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Админка — все заказы</title>
+<style>
+  /* ---------- Цвета и базовое ---------- */
+  :root{
+    --primary:#6c5ce7; --primary-dark:#5849c2; --accent:#00b894;
+    --bg:#f6f7fb; --card:#ffffff; --text:#2d3436; --muted:#636e72;
+    --border:#e5e7f0; --danger:#d63031; --radius:12px;
+    --shadow:0 4px 16px rgba(45,52,54,.08);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+       background:var(--bg);color:var(--text);line-height:1.5}
+  a{color:var(--primary);text-decoration:none}
+  button{font:inherit;cursor:pointer}
+
+  /* ---------- Шапка ---------- */
+  header{background:var(--card);border-bottom:1px solid var(--border);
+         position:sticky;top:0;z-index:20}
+  .header-in{display:flex;align-items:center;gap:16px;padding:14px 16px;
+             max-width:1100px;margin:0 auto;flex-wrap:wrap}
+  .logo{font-weight:800;font-size:18px;color:var(--text);background:none;border:none;
+        cursor:pointer}
+  nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-block;border:none;border-radius:10px;padding:10px 16px;
+       font-weight:700;background:var(--primary);color:#fff;text-decoration:none}
+  .btn:hover{background:var(--primary-dark)}
+  .btn:active{transform:scale(0.96)}
+  .btn.ghost{background:#fff;color:var(--primary);border:2px solid var(--primary)}
+  .btn.ghost:hover{background:#efedfb}
+  .btn.danger{background:var(--danger)}
+  .btn.danger:hover{background:#b32929}
+  .btn.small{padding:6px 12px;font-size:13px}
+
+  /* ---------- Основное ---------- */
+  main{padding:24px 0 60px}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+  h1{font-size:clamp(22px,5vw,30px);margin-bottom:8px}
+  .sub{color:var(--muted);max-width:640px;margin-bottom:18px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+
+  /* ---------- Таблица ---------- */
+  table{width:100%;border-collapse:collapse;background:var(--card);
+        border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);font-size:14px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border)}
+  th{background:#f1f0fb;color:var(--text)}
+  .status{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;
+          font-weight:800}
+  .status.paid{background:#d9f7e8;color:#0a7a4b}
+  .status.new{background:#fff3cd;color:#8a6d00}
+  .status.work{background:#dfe9ff;color:#3f51b5}
+  .status.done{background:#e3f2fd;color:#1565c0}
+  .status.cancel{background:#ffe0e0;color:var(--danger)}
+  .empty{text-align:center;padding:40px;color:var(--muted)}
+  select.status-select{padding:6px 8px;border:1.5px solid var(--border);
+                       border-radius:8px;background:#fff;font:inherit}
+
+  /* ---------- Адаптив ---------- */
+  @media(max-width:700px){
+    table{font-size:12px}
+    th,td{padding:6px 4px}
+    .toolbar{flex-direction:column}
+    .btn{width:100%;text-align:center}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-in">
+    <button class="logo" onclick="location.href='index.html'">← Вернуться на сайт</button>
+    <nav>
+      <button class="btn ghost" onclick="location.reload()">Обновить</button>
+      <button class="btn ghost" onclick="clearAll()">Очистить всё</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Все заказы</h1>
+  <p class="sub">Данные берутся из того же браузера (localStorage). Здесь видны заказы всех клиентов.</p>
+
+  <div class="toolbar">
+    <button class="btn" onclick="location.reload()">Обновить</button>
+    <button class="btn ghost danger" onclick="clearAll()">Очистить все заказы</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>№</th><th>Клиент</th><th>Товар / файл</th><th>Цена</th>
+        <th>Статус</th><th>Оплачено</th><th>Создан</th><th>Контакт</th><th>Комментарий</th><th>Действия</th>
+      </tr>
+    </thead>
+    <tbody id="ordersBody"></tbody>
+  </table>
+</main>
+
+<script>
+/* ---------- Хранилище (тот же ключ, что и в index.html) ---------- */
+const KEY = "dp_orders_v1";
+function load(){
+  try{return JSON.parse(localStorage.getItem(KEY)) || {orders:[],user:null,admin:false}}
+  catch(e){return {orders:[],user:null,admin:false}}
+}
+function save(d){localStorage.setItem(KEY, JSON.stringify(d))}
+const db = load();
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+const fmt = n => Math.round(n).toLocaleString("ru-RU") + " ₽";
+
+const body = document.getElementById("ordersBody");
+
+function render(){
+  const orders = [...db.orders].reverse();
+  if(orders.length === 0){
+    body.innerHTML = `<tr><td colspan="10" class="empty">Заказов пока нет.</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = orders.map(o => {
+    const isPaid = !!o.paid;
+    const statusClass = isPaid ? "paid"
+      : o.status === "new" ? "new"
+      : o.status === "work" ? "work"
+      : o.status === "done" ? "done" : "cancel";
+    const statusText = isPaid ? "Оплачен"
+      : o.status === "new" ? "Новый"
+      : o.status === "work" ? "В работе"
+      : o.status === "done" ? "Выполнен" : "Отменён";
+    const date = new Date(o.created || 0).toLocaleString("ru-RU");
+
+    return `
+    <tr>
+      <td><b>№${esc(o.id)}</b></td>
+      <td>${esc(o.client)}</td>
+      <td>${esc(o.productName)}${o.type === "custom" ? " • " + esc(o.fileInfo?.name || "") : ""}</td>
+      <td>${fmt(o.price || 0)}</td>
+      <td>
+        <span class="status ${statusClass}">${statusText}</span>
+        <select class="status-select" data-id="${esc(o.id)}">
+          <option value="new" ${o.status === "new" ? "selected" : ""}>Новый</option>
+          <option value="work" ${o.status === "work" ? "selected" : ""}>В работе</option>
+          <option value="paid" ${o.paid || o.status === "paid" ? "selected" : ""}>Оплачен</option>
+          <option value="done" ${o.status === "done" ? "selected" : ""}>Выполнен</option>
+          <option value="cancel" ${o.status === "cancel" ? "selected" : ""}>Отменён</option>
+        </select>
+      </td>
+      <td>${isPaid ? "Да" : "Нет"}</td>
+      <td>${date}</td>
+      <td>${esc(o.contact)}</td>
+      <td>${esc(o.comment)}</td>
+      <td>
+        <button class="btn danger small" data-id="${esc(o.id)}">Удалить</button>
+      </td>
+    </tr>
+    `;
+  }).join("");
+
+  // Вешаем обработчики на селекты и кнопки удаления
+  body.querySelectorAll("select.status-select").forEach(sel => {
+    sel.addEventListener("change", function(){
+      const id = this.dataset.id;
+      const val = this.value;
+      const order = db.orders.find(x => x.id === id);
+      if(order){
+        order.status = val;
+        if(val === "paid") order.paid = true;
+        save(db);
+        render();
+      }
+    });
+  });
+
+  body.querySelectorAll("button[data-id]").forEach(btn => {
+    btn.addEventListener("click", function(){
+      if(!confirm("Удалить этот заказ?")) return;
+      const id = this.dataset.id;
+      db.orders = db.orders.filter(x => x.id !== id);
+      save(db);
+      render();
+    });
+  });
+}
+
+render();
+
+function clearAll(){
+  if(!confirm("Удалить ВСЕ заказы? Это необратимо.")) return;
+  save({orders:[], user: db.user, admin: db.admin});
+  render();
+}
+</script>
+</body>
+</html>
